@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlashCards – Mobile & PC</title>
+  <style>
+    :root {
+      --bg: #020617;
+      --panel: #0f172a;
+      --card: #020617;
+      --primary: #38bdf8;
+      --good: #22c55e;
+      --bad: #ef4444;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); }
+
+    .layout { display: flex; min-height: 100vh; }
+
+    /* SIDEBAR */
+    .sidebar {
+      width: 220px;
+      background: var(--panel);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .sidebar button {
+      padding: 12px;
+      border-radius: 12px;
+      border: none;
+      background: var(--card);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .sidebar button.primary { background: var(--primary); color: #020617; font-weight: bold; }
+
+    /* MAIN */
+    .main { flex: 1; display: flex; justify-content: center; align-items: center; padding: 16px; }
+
+    .app {
+      width: 100%;
+      max-width: 620px;
+      background: var(--panel);
+      padding: 24px;
+      border-radius: 20px;
+    }
+
+    .question-card {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+      text-align: center;
+    }
+
+    .question {
+      font-size: 1.25rem;
+      font-weight: bold;
+      margin-bottom: 10px;
+    }
+
+    .feedback {
+      font-weight: bold;
+      margin-top: 10px;
+    }
+
+    .feedback.good { color: var(--good); }
+    .feedback.bad { color: var(--bad); }
+
+    .answers button {
+      width: 100%;
+      margin-top: 10px;
+      padding: 14px;
+      border-radius: 14px;
+      border: none;
+      background: var(--card);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .correct { border: 2px solid var(--good); color: var(--good); }
+    .wrong { border: 2px solid var(--bad); color: var(--bad); }
+
+    .hidden { display: none; }
+
+    /* MOBILE */
+    @media (max-width: 768px) {
+      .layout { flex-direction: column; }
+      .sidebar {
+        width: 100%;
+        flex-direction: row;
+        overflow-x: auto;
+      }
+      .sidebar button { flex: 1; white-space: nowrap; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="layout">
+
+  <!-- OPTIONS -->
+  <div class="sidebar">
+    <button onclick="toggleShuffle()">🔀 Mélanger</button>
+    <button onclick="toggleTimer()">⏱️ Chrono</button>
+    <button onclick="restartQuiz()">🔄 Recommencer</button>
+    <button onclick="backToMenu()">🏠 Menu</button>
+  </div>
+
+  <!-- MAIN -->
+  <div class="main">
+    <div class="app">
+
+      <!-- MENU -->
+      <div id="menu">
+        <button class="primary" onclick="showCreator()">➕ Créer un quiz</button>
+        <button onclick="fileInput.click()">📂 Charger un quiz</button>
+        <input type="file" id="fileInput" accept=".json" hidden>
+      </div>
+
+      <!-- CREATE -->
+      <div id="creator" class="hidden">
+        <input id="qText" placeholder="Question">
+        <input id="a1" placeholder="Réponse 1">
+        <input id="a2" placeholder="Réponse 2">
+        <input id="a3" placeholder="Réponse 3">
+        <select id="correct">
+          <option value="0">Bonne réponse : 1</option>
+          <option value="1">Bonne réponse : 2</option>
+          <option value="2">Bonne réponse : 3</option>
+        </select>
+        <button onclick="addQuestion()">Ajouter</button>
+        <button onclick="downloadQuiz()">💾 Sauvegarder</button>
+        <button class="primary" onclick="startQuiz()">▶️ Lancer</button>
+      </div>
+
+      <!-- QUIZ -->
+      <div id="quiz" class="hidden">
+        <div id="progress" style="margin-bottom:8px;color:var(--muted)"></div>
+
+        <div class="question-card">
+          <div class="question" id="question"></div>
+          <div id="feedback" class="feedback hidden"></div>
+        </div>
+
+        <div class="answers" id="answers"></div>
+
+        <div id="endActions" class="hidden" style="margin-top:16px;text-align:center">
+          <p id="finalScore"></p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+let questions = [];
+let index = 0;
+let score = 0;
+let answered = false;
+let shuffled = false;
+let timerOn = false;
+let timer = null;
+let timeLeft = 0;
+
+const menu = document.getElementById('menu');
+const creator = document.getElementById('creator');
+const quiz = document.getElementById('quiz');
+const progress = document.getElementById('progress');
+const questionEl = document.getElementById('question');
+const answersEl = document.getElementById('answers');
+const feedbackEl = document.getElementById('feedback');
+const endActions = document.getElementById('endActions');
+const finalScore = document.getElementById('finalScore');
+const fileInput = document.getElementById('fileInput');
+
+fileInput.addEventListener('change', loadQuizFile);
+
+function showCreator() {
+  menu.classList.add('hidden');
+  creator.classList.remove('hidden');
+}
+
+function backToMenu() {
+  stopTimer();
+  quiz.classList.add('hidden');
+  creator.classList.add('hidden');
+  menu.classList.remove('hidden');
+}
+
+function addQuestion() {
+  if (!qText.value || !a1.value || !a2.value || !a3.value) return alert('Remplis tout');
+  questions.push({ q: qText.value, answers: [a1.value, a2.value, a3.value], correct: Number(correct.value) });
+  qText.value = a1.value = a2.value = a3.value = '';
+}
+
+function downloadQuiz() {
+  const blob = new Blob([JSON.stringify(questions, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'quiz.json';
+  a.click();
+}
+
+function loadQuizFile(e) {
+  const reader = new FileReader();
+  reader.onload = () => { questions = JSON.parse(reader.result); startQuiz(); };
+  reader.readAsText(e.target.files[0]);
+}
+
+function startQuiz() {
+  if (questions.length === 0) return alert('Aucune question');
+  if (shuffled) questions = [...questions].sort(() => Math.random() - 0.5);
+  menu.classList.add('hidden');
+  creator.classList.add('hidden');
+  quiz.classList.remove('hidden');
+  index = 0; score = 0;
+  loadQuestion();
+}
+
+function loadQuestion() {
+  answered = false;
+  feedbackEl.className = 'feedback hidden';
+  endActions.classList.add('hidden');
+  const q = questions[index];
+  progress.textContent = `Question ${index + 1} / ${questions.length} | Score : ${score}`;
+  questionEl.textContent = q.q;
+  answersEl.innerHTML = '';
+  if (timerOn) startTimer();
+  q.answers.forEach((t, i) => {
+    const b = document.createElement('button');
+    b.textContent = t;
+    b.onclick = () => selectAnswer(b, i);
+    answersEl.appendChild(b);
+  });
+}
+
+function selectAnswer(btn, i) {
+  if (answered) return;
+  answered = true;
+  stopTimer();
+  const q = questions[index];
+
+  [...answersEl.children].forEach((b, idx) => {
+    if (idx === q.correct) b.classList.add('correct');
+  });
+
+  if (i === q.correct) {
+    score++;
+    feedbackEl.textContent = '✅ Bonne réponse !';
+    feedbackEl.className = 'feedback good';
+  } else {
+    btn.classList.add('wrong');
+    feedbackEl.textContent = `❌ Mauvaise réponse. Bonne réponse : ${q.answers[q.correct]}`;
+    feedbackEl.className = 'feedback bad';
+  }
+
+  setTimeout(nextQuestion, 1200);
+}
+
+function nextQuestion() {
+  index++;
+  if (index < questions.length) loadQuestion();
+  else {
+    questionEl.textContent = '🎉 Quiz terminé';
+    feedbackEl.textContent = '';
+    answersEl.innerHTML = '';
+    finalScore.textContent = `Score final : ${score} / ${questions.length}`;
+    endActions.classList.remove('hidden');
+  }
+}
+
+function restartQuiz() { index = 0; score = 0; loadQuestion(); }
+function toggleShuffle() { shuffled = !shuffled; alert(shuffled ? 'Mélange activé' : 'Mélange désactivé'); }
+function toggleTimer() { timerOn = !timerOn; alert(timerOn ? 'Chrono activé' : 'Chrono désactivé'); }
+
+function startTimer() {
+  stopTimer(); timeLeft = 10;
+  timer = setInterval(() => {
+    progress.textContent = `Question ${index + 1} / ${questions.length} | Score : ${score} | ${timeLeft}s`;
+    timeLeft--; if (timeLeft < 0) { stopTimer(); nextQuestion(); }
+  }, 1000);
+}
+
+function stopTimer() { if (timer) clearInterval(timer); }
+</script>
+</body>
+</html>
